@@ -1,0 +1,8 @@
+term,term_raw,EDF,Ref.df,F,p,sig
+s(year f) × conventional,s(year_f):as.factor(management)conventional,1.547,2,4.336,0.004,**
+s(year f) × organic,s(year_f):as.factor(management)organic,1.516,2,4.332,0.004,**
+s(doy),s(doy),10.195,18,7.026,0,***
+"te(air temperature,VPD) × conventional","te(air_temperature,VPD):as.factor(management)conventional",14.628,19.238,8.854,0,***
+"te(air temperature,VPD) × organic","te(air_temperature,VPD):as.factor(management)organic",14.249,18.622,22.453,0,***
+s(days since tillage) × conventional,s(days_since_tillage):as.factor(management)conventional,1,1,0.474,0.491,
+s(days since tillage) × organic,s(days_since_tillage):as.factor(management)organic,1,1,0.811,0.368,

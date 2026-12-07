@@ -1,0 +1,12 @@
+.DS_Store
+.RData
+.RDataTmp*
+.Rhistory
+.Rproj.user/
+~$*
+*_files/
+renv/library/
+REVIEW_NOTES.md
+PIPELINE_EDITS.md
+analysis_pipeline_files/
+analysis_pipeline.html

@@ -1,0 +1,8 @@
+term,term_raw,Estimate,SE,t,p,sig
+Intercept,(Intercept),2.974,1.099,2.706,0.007,**
+Organic,managementorganic,-7.445,9.801,-0.76,0.448,
+Fallow,crop_stage_simplefallow,-1.501,0.674,-2.227,0.026,*
+Grain fill,crop_stage_simplegrain_fill,3.422,0.796,4.299,0,***
+Reproductive,crop_stage_simplereproductive,4.141,1.009,4.105,0,***
+Organic × Grain fill,managementorganic:crop_stage_simplegrain_fill,-4.426,1.119,-3.957,0,***
+Organic × Reproductive,managementorganic:crop_stage_simplereproductive,-3.387,1.426,-2.375,0.018,*

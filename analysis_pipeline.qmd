@@ -1,0 +1,463 @@
+---
+title: "Organic vs. conventional management: carbon and GHG exchange — full analysis"
+subtitle: "Reproduces every figure and table"
+author: "Elizabeth Forbes"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    code-tools: true
+    embed-resources: true
+    fig-format: png
+    fig-dpi: 150
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+## How to use this document
+
+This document is the single entry point for the analysis. It does not contain the
+analysis code itself: each step **runs a script from `R scripts/`** and then
+displays the resulting figures and tables. Editing a script automatically updates
+this document the next time it is rendered.
+
+- **Render:** open `eddy covariance.Rproj`, then run `quarto render analysis_pipeline.qmd`
+  (or click **Render** in RStudio). Paths are resolved with `here()` from the project root.
+- **Run order matters.** Several scripts use objects created by earlier ones (for
+  example, the GPP and Reco models extend the `data1` object created by the NEE
+  script, and the cumulative carbon budget uses all three fitted models). Run the
+  chunks top to bottom.
+- **Figures** are built in one place, `R scripts/ms_figures.R`, after all analyses
+  have run (Section 8). Each figure is previewed here at its printed size.
+- **Saving outputs:** nothing is written to disk by default. Uncomment
+  `save_figures()` (Section 8) to write all figures at print size, and the
+  `save_as_docx()` lines (Section 7) to write the formatted tables.
+- **Run time:** the model scripts include the full model-selection workflow (candidate
+  models, ML refits for AIC, `gamm()` AR(1) fits and DHARMa simulations), so a full
+  render takes a while.
+- **Site map:** to protect farmer privacy, site coordinates and the code that draws
+  the site map (Fig. 1) are not included. The anonymized map is shown as a finished image.
+
+```{r}
+#| label: setup
+#| results: hide
+library(here)
+library(tidyverse)
+library(patchwork)
+library(flextable)
+
+# Run a script from R scripts/ into this document's environment.
+run_script <- function(file) {
+  source(here("R scripts", file), local = knitr::knit_global())
+  invisible(file)
+}
+
+# Shared plotting helpers: theme_flux() and other functions used by
+# plot_databymanagement.r and the timeseries/partial-effects figures.
+run_script("gam_NEE_vizfunctions.r")
+```
+
+# 1. Data preparation
+
+Daily eddy covariance (EC) fluxes and survey chamber fluxes are cleaned and joined
+to the farm management records. Crop phenological stages are assigned using the
+rules in `crop_staging_reference_tables.md`.
+
+`merging_data_with_management.r` runs, in order: `datacleaning_EC.r`,
+`datacleaning_chambers.r`, `datacleaning_management.r`, and
+`merge_management_data_covercropsandperennials_v3_6_0_6.r`.
+
+**Creates:** `ec_daily_mngmnt3` (daily EC fluxes with management and crop stage),
+`chamber_daily_mngmnt` (daily chamber fluxes with matching crop stages), `mngmnt`.
+
+```{r}
+#| label: data-prep
+#| results: hide
+#| fig-show: hide
+run_script("merging_data_with_management.r")
+```
+
+```{r}
+#| label: data-prep-check
+ec_daily_mngmnt3 %>%
+  count(management, year, name = "days") %>%
+  pivot_wider(names_from = year, values_from = days)
+```
+
+# 2. Site characteristics
+
+## Flux footprint
+
+90% footprint distances from the EddyPro full output files.
+
+
+```{r}
+#| label: footprint
+#| results: hide
+run_script("footprint_determination.r")
+```
+
+```{r}
+#| label: footprint-summary
+fp_summary
+```
+
+# 3. Eddy covariance models: NEE, GPP and Reco
+
+Each script fits the candidate GAMs, compares them, fits an AR(1)-corrected model,
+and keeps the final model:
+
+| Flux | Script | Final model |
+|---|---|---|
+| NEE  | `gam_avgdaily_cropstage_NEE.r`  | `bam_NEE` |
+| GPP  | `gam_avgdaily_cropstage_GPP.r`  | `bam_GPP` |
+| Reco | `gam_avgdaily_cropstage_Reco.r` | `gamm_Reco_smoothed` |
+
+All three are fitted to `data1`, the 2018–2020 subset of `ec_daily_mngmnt3`. The
+NEE script must run first, because it creates `data1`.
+
+```{r}
+#| label: model-nee
+#| results: hide
+#| fig-show: hide
+run_script("gam_avgdaily_cropstage_NEE.r")
+```
+
+```{r}
+#| label: model-gpp
+#| results: hide
+#| fig-show: hide
+run_script("gam_avgdaily_cropstage_GPP.r")
+```
+
+```{r}
+#| label: model-reco
+#| results: hide
+#| fig-show: hide
+run_script("gam_avgdaily_cropstage_Reco.r")
+```
+
+```{r}
+#| label: model-summaries
+summary(bam_NEE)
+summary(bam_GPP)
+summary(gamm_Reco_smoothed$gam)
+```
+
+## Model fit: concordance correlation coefficient (CCC)
+
+```{r}
+#| label: ccc
+#| results: hide
+#| fig-show: hide
+run_script("CCC_ECdailyGAMmodels.r")
+```
+
+```{r}
+#| label: ccc-table
+
+# GPP and NEE:
+bind_rows(
+  NEE  = ccc_nee$rho.c,
+  GPP  = ccc_gpp$rho.c,
+  Reco = ccc_reco$rho.c,
+  .id = "flux"
+)
+```
+
+# 4. Gap-filling and cumulative carbon budget
+
+`gapfill_VPDandAirT_forcumulative.r` fills gaps in tower air temperature and VPD
+with bias-corrected ERA5 values (creates `df`). Then
+`gam_cumulative_carbon_analysis.r` gap-fills daily NEE, GPP and Reco with the three
+final models, adds harvest carbon export, and calculates annual and cumulative NEE and NECB.
+
+```{r}
+#| label: gapfill-climate
+#| results: hide
+#| fig-show: hide
+run_script("gapfill_VPDandAirT_forcumulative.r")
+```
+
+```{r}
+#| label: cumulative
+#| results: hide
+#| fig-show: hide
+run_script("gam_cumulative_carbon_analysis.r")
+```
+
+## Table 6. Annual carbon balance
+
+```{r}
+#| label: tbl-annual-carbon
+ft3
+# officer::read_docx() %>%
+#   officer::body_add_par("Table 6. Annual carbon balance summary for 2019, 2020 including after integrating harvested C",
+#                         style = "Normal") %>%
+#   officer::body_add_par("", style = "Normal") %>%
+#   flextable::body_add_flextable(ft3) %>%
+#   print(target = here("tables", "annual_carbon_balance_table.docx"))
+```
+
+# 5. Survey chamber models
+
+Soil respiration (Rs) and chamber NEE, with management × year interaction terms to
+test drought response.
+
+**Final models:** `gam_Rs_drought` and `gam_NEE_drought_wtd`.
+
+```{r}
+#| label: chambers
+#| results: hide
+#| fig-show: hide
+run_script("gam_finalmodels_chambers.r")
+```
+
+```{r}
+#| label: tbl-chambers
+ch_eco_tab
+ch_nee_tab
+```
+
+# 6. Soils
+
+Soil organic matter, C and N concentrations and stocks, and C:N ratio for the fall
+2020 cores, to 70 cm.
+
+```{r}
+#| label: soils
+#| results: hide
+#| fig-show: hide
+run_script("soilgeochemistry.r")
+```
+
+```{r}
+#| label: tbl-soils
+SOM_tab
+CN_tab
+Cstock_tab
+Nstock_tab
+```
+
+# 7. Formatted model tables (main text and supplement)
+
+Requires the EC (Section 3), chamber (Section 5) and soil (Section 6) models.
+
+```{r}
+#| label: pubtables
+#| results: hide
+run_script("table_render_pubtables.R")
+```
+
+```{r}
+#| label: tbl-ec
+ft_all_main
+ft_nee_main
+ft_gpp_main
+ft_reco_main
+ft_soil_combined
+```
+
+```{r}
+#| label: save-pubtables
+# Uncomment to write the .docx tables:
+# render_all_to_docx(results,
+#   output_main_docx = "tables/tables_EC_main_paper.docx",
+#   output_supp_docx = "tables/tables_EC_supplement.docx",
+#   sig_bold_threshold = 0.05)
+# render_all_to_docx(results_ch,
+#   output_main_docx = "tables/tables_chambers_main_paper.docx",
+#   output_supp_docx = "tables/tables_chambers_supplement.docx",
+#   sig_bold_threshold = 0.05)
+# render_all_to_docx(results_soil,
+#   output_main_docx = "tables/tables_soil_main_paper.docx",
+#   output_supp_docx = "tables/tables_soil_supplement.docx",
+#   sig_bold_threshold = 0.05)
+# flextable::save_as_docx(ft_soil_combined,
+#   path = here("tables", "tables_soil_combined.docx"))
+# render_all_to_docx(results_cnratio,
+#   output_main_docx = "tables/tables_CNratio_main_paper.docx",
+#   output_supp_docx = "tables/tables_CNratio_supplement.docx",
+#   sig_bold_threshold = 0.05)
+```
+
+## Supplementary tables: observations per crop stage, yields
+
+```{r}
+#| label: tbl-s-obs
+#| results: hide
+#| fig-show: hide
+run_script("table_meandailyobscalc.r")
+run_script("supporting_data_viz.r")
+```
+
+```{r}
+#| label: tbl-s-show
+mean_summary
+y_table
+```
+
+# 8. Figures
+
+Every manuscript figure is built in `R scripts/ms_figures.R`, which uses the models
+and data created above. That script sets one text style for all figures (8 pt
+labels, 7 pt tick labels at printed size) and records each figure's print size.
+Each preview below is drawn at that print size.
+
+```{r}
+#| label: build-figures
+#| results: hide
+#| fig-show: hide
+run_script("ms_figures.R")
+```
+
+```{r}
+#| label: figure-sizes
+fig_specs
+```
+
+## Figure 1. Study sites (anonymized)
+
+Code and coordinates are withheld to protect farmer privacy.
+
+```{r}
+#| label: fig-1
+
+knitr::include_graphics(here("final_figures", "fig1_fieldmap_update.jpg"))
+```
+
+## Figure 2. Mean daily fluxes by crop stage and management
+
+```{r}
+#| label: fig-2
+#| fig-width: 3.54
+#| fig-height: 6.89
+set.seed(42)
+fig2
+```
+
+## Figure 3. Gap-filled daily time series
+
+```{r}
+#| label: fig-3
+#| fig-width: 7.48
+#| fig-height: 7.87
+set.seed(42)
+fig3
+```
+
+## Figure 4. Organic minus conventional across temperature × VPD
+
+Green = organic higher; purple = conventional higher.
+
+```{r}
+#| label: fig-4
+#| fig-width: 7.48
+#| fig-height: 3.74
+fig4
+```
+
+## Figure 5. Cumulative NEE and NECB
+
+```{r}
+#| label: fig-5
+#| fig-width: 7.48
+#| fig-height: 3.94
+fig5
+
+# alt: can also use the hand-edited figure where number totals are close to cumulative lines:
+knitr::include_graphics(here("final_figures", "fig5_NEEandNECB_cumulative_update.jpg"))
+```
+
+## Figure 6. Chamber NEE and Reco, 2019–2020
+
+```{r}
+#| label: fig-6
+#| fig-width: 7.48
+#| fig-height: 4.33
+fig6
+```
+
+## Figure 7. Soil organic matter, carbon and nitrogen stocks by depth
+
+```{r}
+#| label: fig-7
+#| fig-width: 7.48
+#| fig-height: 3.74
+set.seed(42)
+fig7
+```
+
+## Supplementary figures
+
+```{r}
+#| label: fig-s1a
+#| fig-width: 7.48
+#| fig-height: 3.54
+if (exists("figS1a")) figS1a
+```
+
+```{r}
+#| label: fig-s1b
+#| fig-width: 7.48
+#| fig-height: 3.15
+if (exists("figS1b")) figS1b
+```
+
+```{r}
+#| label: fig-s2a
+#| fig-width: 5.51
+#| fig-height: 4.33
+if (exists("figS2a")) figS2a
+```
+
+```{r}
+#| label: fig-s5a
+#| fig-width: 5.51
+#| fig-height: 3.54
+if (exists("figS5a")) figS5a
+```
+
+```{r}
+#| label: fig-s5b
+#| fig-width: 5.51
+#| fig-height: 4.33
+if (exists("figS5b")) figS5b
+```
+
+```{r}
+#| label: fig-s7
+#| fig-width: 5.51
+#| fig-height: 6.69
+figS7
+```
+
+```{r}
+#| label: fig-s8
+#| fig-width: 7.48
+#| fig-height: 6.30
+if (exists("figS8")) figS8
+```
+
+## Save all figures
+
+```{r}
+#| label: save-figures
+# Uncomment to write every figure at print size:
+# first, at TIFFs 600 dpi into final_figures folder:
+save_figures()
+
+# alt: vector PDFs:
+save_figures(device = "pdf")
+```
+
+# Session information
+
+```{r}
+#| label: session-info
+sessionInfo()
+```
